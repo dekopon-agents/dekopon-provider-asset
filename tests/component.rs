@@ -1,6 +1,6 @@
 use dekopon_asset_provider::AssetProvider;
 use dekopon_broker_host::{
-    BrokerHostError, BrokerHostLimits, BrokerProviderRegistry, CommandRunOutcome,
+    BrokerHostError, BrokerHostLimits, BrokerProviderRegistry, CommandRunOutcome, HostCallRejection,
 };
 use dekopon_provider_sdk_testkit::{Harness, HarnessError, conformance};
 use serde_json::json;
@@ -29,7 +29,7 @@ fn real_component_conforms_and_refuses_ungranted_asset_effects()
         matches!(
             failure.error.as_ref(),
             BrokerHostError::HostCallRejected {
-                reason: "asset-call-rejected",
+                reason: HostCallRejection::AssetCallRejected,
                 ..
             }
         ),
