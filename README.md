@@ -1,6 +1,6 @@
 # dekopon-provider-asset
 
-Dekopon conversation assets, provider **0.3.0** (Dekopon SDK 0.36.0 from crates.io). Command word: `asset`.
+Dekopon conversation assets, provider **0.3.0** (Dekopon SDK 0.106.0 from crates.io). Command word: `asset`.
 Assets stay in broker-owned handles, not data URLs or byte envelopes. No paths, HTTP, storage,
 WASI, subprocesses or environment access. `run-command` only proposes; `invoke` calls the host.
 
