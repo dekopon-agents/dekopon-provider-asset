@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
+- Update the SDK and test harness to Dekopon 0.106.0 and patched Wasmtime.
+
 ## [0.3.0] - 2026-10-25
 
 - Take `chat-asset:N` references as written for `cat`, `send`, and `rm`; refuse bare numbers with a usage error. Keep `ls`, capabilities, schemas, WIT, and SDK pins unchanged.
