@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-11
+
+- `asset cat` reads an uploaded SVG as inert source text.
+- Bump serde and serde_json past RUSTSEC-2026-0649/0650/0659 and the yanked serde 1.0.229.
+
 ## [0.3.1] - 2026-12-06
 
 - Update the SDK and test harness to Dekopon 0.106.0 and patched Wasmtime.
