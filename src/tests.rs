@@ -398,14 +398,33 @@ fn cat_refuses_invalid_utf8_naming_the_decoded_offset() {
     assert!(!out.is_empty());
     assert!(out.len() <= 10_000);
     assert!(data.starts_with(&out));
-    let cut = Fake::new("text/plain", "ab🦀".as_bytes().split_at(4).0);
+    for (data, step) in [
+        (&b"ab\xf0\x9f"[..], 997),
+        (&b"ab\xf0\x9f"[..], 3),
+        (&b"ab\xf0\x9fzz"[..], 3),
+    ] {
+        let mut cut = Fake::new("text/plain", data);
+        cut.step = step;
+        let mut out = Vec::new();
+        let error = operations::cat(&cut, source(), &mut out).unwrap_err();
+        assert_eq!(error.code().as_str(), "invalid-text");
+        assert_eq!(
+            error.to_string(),
+            format!("{message} (invalid byte at decoded offset 2)")
+        );
+        assert!(out.is_empty(), "step {step}: {out:?}");
+    }
+    let mut late = vec![b'a'; 2_000];
+    late.extend_from_slice(b"\xf0\x9f");
+    let mut cut = Fake::new("text/plain", &late);
+    cut.step = 1_000;
     let mut out = Vec::new();
     let error = operations::cat(&cut, source(), &mut out).unwrap_err();
     assert_eq!(
         error.to_string(),
-        format!("{message} (invalid byte at decoded offset 2)")
+        format!("{message} (invalid byte at decoded offset 2000)")
     );
-    assert_eq!(out, b"ab");
+    assert_eq!(out, vec![b'a'; 2_000]);
 }
 
 struct ClosesAfter(usize);

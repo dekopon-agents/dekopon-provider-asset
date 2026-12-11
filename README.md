@@ -47,9 +47,10 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
   `+json` / `+xml`, or `image/svg+xml`. SVG comes back as its source bytes: never parsed,
   rendered, entity-expanded or reference-resolved. MIME parameters are accepted. Binary types
   are refused with `binary-content` naming the content type, before any byte is read or written.
-  Bytes must be UTF-8; no charset transcoding occurs. Validation is incremental: a character
-  split across a chunk edge is carried into the next chunk. Invalid UTF-8 is `invalid-text`
-  naming its decoded byte offset; text from earlier chunks already written stays written.
+  Bytes must be UTF-8; no charset transcoding occurs. Validation is incremental: each chunk is
+  written only once valid, and a character split across its edge is completed by reading ahead
+  first. Invalid UTF-8 is `invalid-text` naming its decoded byte offset; nothing is written when
+  it falls in the first chunk, and text from earlier chunks already written stays written.
   There is no provider size limit on `cat`; the shell caps what reaches the model. When stdout's
   reader goes away, `cat` stops reading and the SDK exits 141. Base64 storage is decoded by the
   host.

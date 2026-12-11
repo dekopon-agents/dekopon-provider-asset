@@ -200,27 +200,36 @@ pub fn cat(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<
         ));
     }
     let mut buffer = [0; CAT_CHUNK_BYTES + 3];
-    let mut carried = 0;
     let mut offset = 0_u64;
     loop {
-        let count = a
-            .read(&h, &mut buffer[carried..carried + CAT_CHUNK_BYTES])
+        let mut end = a
+            .read(&h, &mut buffer[..CAT_CHUNK_BYTES])
             .map_err(host_error)?;
-        let end = carried + count;
-        let valid = match std::str::from_utf8(&buffer[..end]) {
-            Ok(_) => end,
-            Err(e) if e.error_len().is_none() && count > 0 => e.valid_up_to(),
-            Err(e) => return Err(invalid_text(offset + e.valid_up_to() as u64)),
-        };
-        if count == 0 {
+        if end == 0 {
             return Ok(());
         }
-        if valid > 0 && out.write_all(&buffer[..valid]).is_err() {
+        while let Err(e) = std::str::from_utf8(&buffer[..end]) {
+            let start = e.valid_up_to();
+            if e.error_len().is_some() {
+                return Err(invalid_text(offset + start as u64));
+            }
+            let width = match buffer[start] {
+                0xF0.. => 4,
+                0xE0.. => 3,
+                _ => 2,
+            };
+            let count = a
+                .read(&h, &mut buffer[end..start + width])
+                .map_err(host_error)?;
+            if count == 0 {
+                return Err(invalid_text(offset + start as u64));
+            }
+            end += count;
+        }
+        if out.write_all(&buffer[..end]).is_err() {
             return Ok(());
         }
-        offset += valid as u64;
-        buffer.copy_within(valid..end, 0);
-        carried = end - valid;
+        offset += end as u64;
     }
 }
 fn invalid_text(offset: u64) -> AssetFailure {
