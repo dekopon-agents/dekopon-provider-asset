@@ -51,9 +51,7 @@ fn real_component_cats_svg_source_when_granted_and_refuses_without_asset_access(
         .assets(AssetConstraints::default())
         .call("asset.cat", json!({"source":"chat-asset:7"}))?;
     assert_eq!(granted.status, 0, "{}", granted.stderr);
-    let value: serde_json::Value = serde_json::from_slice(&granted.stdout)?;
-    assert_eq!(value["text"], SVG_SOURCE);
-    assert_eq!(value["content_type"], "image/svg+xml");
+    assert_eq!(granted.stdout, SVG_SOURCE.as_bytes());
     let denied =
         Harness::<AssetProvider>::get(&path).call("asset.cat", json!({"source":"chat-asset:7"}));
     let HarnessError::Invocation(failure) = denied.expect_err("no asset access") else {
@@ -72,10 +70,48 @@ fn real_component_cats_svg_source_when_granted_and_refuses_without_asset_access(
     Ok(())
 }
 
+fn answer_text(len: usize) -> Vec<u8> {
+    let mut text: Vec<u8> = (0..)
+        .flat_map(|line| format!("line {line:06} {}\n", "x".repeat(48)).into_bytes())
+        .take(len - "ANSWER=42\n".len())
+        .collect();
+    text.extend_from_slice(b"ANSWER=42\n");
+    text
+}
+
+#[test]
+fn real_component_streams_large_text_byte_for_byte() -> Result<(), Box<dyn std::error::Error>> {
+    let path = component();
+    let text = answer_text(262_145);
+    assert_eq!(text.len(), 262_145);
+    let streamed = Harness::<AssetProvider>::get(&path)
+        .asset(7, "text/plain", text.clone())
+        .assets(AssetConstraints::default())
+        .call("asset.cat", json!({"source":"chat-asset:7"}))?;
+    assert_eq!(streamed.status, 0, "{}", streamed.stderr);
+    assert!(streamed.stdout == text, "stdout differs from the source");
+    let closed = Harness::<AssetProvider>::get(&path)
+        .asset(7, "text/plain", text)
+        .assets(AssetConstraints::default())
+        .close_stdout_after(10)
+        .call("asset.cat", json!({"source":"chat-asset:7"}))?;
+    assert_eq!(closed.status, 141, "{}", closed.stderr);
+    let stat = Harness::<AssetProvider>::get(&path)
+        .asset(7, "text/plain", "hello")
+        .assets(AssetConstraints::default())
+        .call("asset.stat", json!({"source":"chat-asset:7"}))?;
+    assert_eq!(stat.status, 0, "{}", stat.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&stat.stdout)?;
+    assert_eq!(value["source"], "chat-asset:7");
+    assert_eq!(value["content_type"], "text/plain");
+    assert_eq!(value["bytes"], 5);
+    Ok(())
+}
+
 #[tokio::test]
 async fn real_component_proposes_references_as_written() -> Result<(), Box<dyn std::error::Error>> {
     let registry = BrokerProviderRegistry::load([component()], BrokerHostLimits::default()).await?;
-    for command in ["cat", "send", "rm"] {
+    for command in ["cat", "stat", "send", "rm"] {
         let outcome = registry
             .run_command("asset", &[command.into(), "chat-asset:7".into()], false)
             .await?;

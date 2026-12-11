@@ -49,7 +49,26 @@
   },
   {
     "id": "asset.cat",
-    "description": "Read at most 131072 decoded bytes of UTF-8 text or SVG source; binary refused",
+    "description": "Stream UTF-8 text or SVG source raw to stdout; binary refused; metadata from asset.stat",
+    "effect": "read-only",
+    "risk": "Low",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "pattern": "^chat-asset:(0|[1-9][0-9]*)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "id": "asset.stat",
+    "description": "Print one referenced asset's metadata as JSON, not its bytes",
     "effect": "read-only",
     "risk": "Low",
     "inputSchema": {
