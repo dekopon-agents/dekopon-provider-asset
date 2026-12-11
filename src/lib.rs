@@ -78,7 +78,7 @@ capability!(
 capability!(
     Cat,
     "cat",
-    "Read at most 131072 decoded bytes of UTF-8 text; binary refused",
+    "Read at most 131072 decoded bytes of UTF-8 text or SVG source; binary refused",
     EffectKind::ReadOnly,
     RiskLevel::Low,
     operations::Source,
