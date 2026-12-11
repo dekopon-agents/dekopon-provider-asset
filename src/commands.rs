@@ -29,7 +29,7 @@ pub enum Command {
         #[arg(value_name = "chat-asset:N")]
         reference: String,
     },
-    /// Read bounded UTF-8 text from an asset.
+    /// Read bounded UTF-8 text, or SVG source as text, from an asset.
     Cat {
         /// Reference as its own unquoted word, for example chat-asset:7.
         #[arg(value_name = "chat-asset:N")]

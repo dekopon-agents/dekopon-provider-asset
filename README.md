@@ -39,8 +39,9 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 - `ls`: `{"assets":[...]}` with metadata (`id`, `content_type`, `encoding`, stored `bytes`,
   `seekable`, `origin`, `sent`). No reads or bytes.
 - `cat`: `{"text":"...","content_type":"..."}`. Only `text/*`, application `json`, `xml`,
-  `javascript`, `x-www-form-urlencoded`, or application subtypes ending `+json` / `+xml`.
-  MIME parameters are accepted. Actual bytes must be UTF-8; no charset transcoding occurs.
+  `javascript`, `x-www-form-urlencoded`, application subtypes ending `+json` / `+xml`, or
+  `image/svg+xml`. SVG comes back as its source bytes: never parsed, rendered, entity-expanded
+  or reference-resolved. MIME parameters are accepted. Actual bytes must be UTF-8; no charset transcoding occurs.
   Binary types are refused with `binary-content` naming the content type, before reading.
   At most **131072 decoded bytes**; reads one extra byte to detect overflow, then refuses without
   truncation. Invalid UTF-8 is `invalid-text`. Base64 storage is decoded by the host.
@@ -113,9 +114,7 @@ DEKOPON_PROVIDER_COMPONENT="$PWD/asset-provider.wasm" cargo test --locked
 For a worktree, use the absolute path to `provider-workflows/build.sh`.
 Native tests inject a private asset seam and cover bounded stdin, operations and effects.
 The component test requires `DEKOPON_PROVIDER_COMPONENT` and fails if unset; it exercises
-typed conformance, command proposals for `cat`/`send`/`rm`, and host-level refusal.
-Successful descriptor/effect paths are native fake tests, not claimed as end-to-end gateway
-delivery tests. Testkit 0.36's `Harness` grants
-no asset constraint and supplies no asset rows or descriptors, so successful real-component
-`cat`/`send`/`rm` descriptor invocation is not covered. Shared CI checks imports and
+typed conformance, command proposals for `cat`/`send`/`rm`, host-level refusal, and a real
+`cat` of an SVG fixture through the broker host. Successful `send`/`rm` descriptor paths are
+native fake tests, not claimed as end-to-end gateway delivery tests. Shared CI checks imports and
 reproducibility. Release tags publish `ghcr.io/dekopon-agents/provider-asset:0.3.0`.

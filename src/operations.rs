@@ -187,7 +187,10 @@ pub fn cat(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<
                 "json" | "xml" | "javascript" | "x-www-form-urlencoded"
             ) || parsed
                 .suffix()
-                .is_some_and(|s| matches!(s.as_str(), "json" | "xml"))));
+                .is_some_and(|s| matches!(s.as_str(), "json" | "xml"))))
+        || (parsed.type_() == mime::IMAGE
+            && parsed.subtype() == "svg"
+            && parsed.suffix().is_some_and(|s| s == "xml"));
     if !text_type {
         return Err(AssetFailure::new(
             "binary-content",

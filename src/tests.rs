@@ -35,6 +35,17 @@ impl Fake {
     fn record(&self, name: &'static str) {
         self.calls.borrow_mut().push(name);
     }
+    fn metadata(&self, attached: bool) -> Info {
+        Info {
+            id: if attached { None } else { Some(7) },
+            content_type: self.kind.clone(),
+            encoding: Encoding::Identity,
+            stored_bytes: self.stored,
+            seekable: true,
+            origin: "chat".into(),
+            sent: false,
+        }
+    }
     fn check(&self, name: &'static str) -> Result<(), AssetError> {
         self.record(name);
         if self.fail == Some(name) {
@@ -51,7 +62,7 @@ impl AssetAccess for Fake {
     type Writer = ();
     fn list(&self) -> Vec<Info> {
         self.record("list");
-        vec![self.info(&false)]
+        vec![self.metadata(false)]
     }
     fn open(&self, reference: &str) -> Result<bool, AssetError> {
         assert_eq!(reference, "chat-asset:7");
@@ -59,15 +70,8 @@ impl AssetAccess for Fake {
         Ok(false)
     }
     fn info(&self, attached: &bool) -> Info {
-        Info {
-            id: if *attached { None } else { Some(7) },
-            content_type: self.kind.clone(),
-            encoding: Encoding::Identity,
-            stored_bytes: self.stored,
-            seekable: true,
-            origin: "chat".into(),
-            sent: false,
-        }
+        self.record("info");
+        self.metadata(*attached)
     }
     fn read(&self, _: &bool, buf: &mut [u8]) -> Result<usize, AssetError> {
         self.check("read")?;
@@ -182,7 +186,12 @@ fn reference_proposes_and_opens_as_written(command: &str, effect: &str) {
         _ => unreachable!(),
     }
     .unwrap();
-    assert_eq!(*fake.calls.borrow(), ["open", effect]);
+    let expected: &[&str] = if command == "cat" {
+        &["open", "info", effect]
+    } else {
+        &["open", effect]
+    };
+    assert_eq!(*fake.calls.borrow(), expected);
 }
 
 fn invalid_arguments_fail_without_proposal(command: &str) {
@@ -254,7 +263,10 @@ fn attach_refuses_invalid_utf8_and_overlong_before_effects() {
             &mut out,
         )
         .unwrap();
-        assert_eq!(*fake.calls.borrow(), ["allocate", "write", "attach"]);
+        assert_eq!(
+            *fake.calls.borrow(),
+            ["allocate", "write", "attach", "info"]
+        );
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&out).unwrap()["attached"]["id"],
             json!(null)
@@ -282,7 +294,7 @@ fn send_remove_and_cat_keep_distinct_effects_and_bounded_text() {
     let mut out = Vec::new();
     assert!(operations::cat(&bad, source(), &mut out).is_err());
     assert!(out.is_empty());
-    assert_eq!(*bad.calls.borrow(), ["open"]);
+    assert_eq!(*bad.calls.borrow(), ["open", "info"]);
     for stored in [None, Some(u64::MAX), Some(0)] {
         let mut largest = Fake::new("text/plain", &vec![b'x'; MAX_TEXT_BYTES]);
         largest.stored = stored;
@@ -393,13 +405,92 @@ fn listing_is_metadata_only_and_cat_checks_utf8_and_mime() {
     assert!(out.is_empty());
 }
 
+const SVG_SOURCE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg [<!ENTITY rev "bbbbbbbbbbbb">]>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <title>Diagram B &rev;</title>
+  <script>alert("not run")</script>
+  <image href="https://example.invalid/remote.png" xlink:href="file:///etc/passwd"/>
+</svg>
+"#;
+
+#[test]
+fn cat_returns_svg_source_verbatim_without_resolving_it() {
+    for kind in ["image/svg+xml", "image/svg+xml; charset=utf-8"] {
+        let fake = Fake::new(kind, SVG_SOURCE.as_bytes());
+        let mut out = Vec::new();
+        operations::cat(&fake, source(), &mut out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            value["text"].as_str().unwrap().as_bytes(),
+            SVG_SOURCE.as_bytes()
+        );
+        assert_eq!(value["content_type"], kind);
+        assert!(
+            fake.calls
+                .borrow()
+                .iter()
+                .all(|call| matches!(*call, "open" | "info" | "read"))
+        );
+    }
+    let mut largest = SVG_SOURCE.as_bytes().to_vec();
+    largest.resize(MAX_TEXT_BYTES, b' ');
+    let fake = Fake::new("image/svg+xml", &largest);
+    let mut out = Vec::new();
+    operations::cat(&fake, source(), &mut out).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .len(),
+        MAX_TEXT_BYTES
+    );
+    largest.push(b' ');
+    let fake = Fake::new("image/svg+xml", &largest);
+    let mut out = Vec::new();
+    let error = operations::cat(&fake, source(), &mut out).unwrap_err();
+    assert_eq!(error.code().as_str(), "too-large");
+    assert!(out.is_empty());
+    let fake = Fake::new("image/svg+xml", b"<svg>\xff</svg>");
+    let mut out = Vec::new();
+    let error = operations::cat(&fake, source(), &mut out).unwrap_err();
+    assert_eq!(error.code().as_str(), "invalid-text");
+    assert!(out.is_empty());
+    for kind in [
+        "image/svg+xml-extra",
+        "image/png",
+        "image/heic",
+        "image/svg",
+    ] {
+        let fake = Fake::new(kind, SVG_SOURCE.as_bytes());
+        let mut out = Vec::new();
+        let error = operations::cat(&fake, source(), &mut out).unwrap_err();
+        assert_eq!(error.code().as_str(), "binary-content", "{kind}");
+        assert!(out.is_empty());
+        assert_eq!(*fake.calls.borrow(), ["open", "info"]);
+    }
+    let long = format!(
+        "image/svg+xml; x={}",
+        "a".repeat(256 - "image/svg+xml; x=".len())
+    );
+    assert_eq!(long.len(), 256);
+    for kind in ["image/svg+xml; x=*", long.as_str()] {
+        let fake = Fake::new(kind, SVG_SOURCE.as_bytes());
+        let mut out = Vec::new();
+        let error = operations::cat(&fake, source(), &mut out).unwrap_err();
+        assert_eq!(error.code().as_str(), "invalid-input", "{kind}");
+        assert!(out.is_empty());
+        assert_eq!(*fake.calls.borrow(), ["open", "info"]);
+    }
+}
+
 #[test]
 fn host_failures_preserve_code_and_stop_later_effects() {
     for (operation, failing, expected) in [
         ("rm", "open", &["open"][..]),
         ("rm", "remove", &["open", "remove"][..]),
         ("send", "send", &["open", "send"][..]),
-        ("cat", "read", &["open", "read"][..]),
+        ("cat", "read", &["open", "info", "read"][..]),
         ("attach", "allocate", &["allocate"][..]),
         ("attach", "write", &["allocate", "write"][..]),
         ("attach", "attach", &["allocate", "write", "attach"][..]),

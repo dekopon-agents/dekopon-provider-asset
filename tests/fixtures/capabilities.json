@@ -49,7 +49,7 @@
   },
   {
     "id": "asset.cat",
-    "description": "Read at most 131072 decoded bytes of UTF-8 text; binary refused",
+    "description": "Read at most 131072 decoded bytes of UTF-8 text or SVG source; binary refused",
     "effect": "read-only",
     "risk": "Low",
     "inputSchema": {
