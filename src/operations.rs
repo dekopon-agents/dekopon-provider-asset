@@ -11,6 +11,8 @@ use std::{
     io::{Read, Write},
 };
 
+const CAT_CHUNK_BYTES: usize = 8192;
+
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
@@ -197,32 +199,53 @@ pub fn cat(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<
             format!("asset cat refuses content type {}", info.content_type),
         ));
     }
-    let mut bytes = Vec::new();
+    let mut buffer = [0; CAT_CHUNK_BYTES + 3];
+    let mut offset = 0_u64;
     loop {
-        let mut chunk = [0; 8192];
-        let remaining = (MAX_TEXT_BYTES + 1 - bytes.len()).min(chunk.len());
-        let count = a.read(&h, &mut chunk[..remaining]).map_err(host_error)?;
-        if count == 0 {
-            break;
+        let mut end = a
+            .read(&h, &mut buffer[..CAT_CHUNK_BYTES])
+            .map_err(host_error)?;
+        if end == 0 {
+            return Ok(());
         }
-        bytes.extend_from_slice(&chunk[..count]);
-        if bytes.len() > MAX_TEXT_BYTES {
-            return Err(AssetFailure::new(
-                "too-large",
-                "asset cat exceeds 131072 decoded bytes",
-            ));
+        while let Err(e) = std::str::from_utf8(&buffer[..end]) {
+            let start = e.valid_up_to();
+            if e.error_len().is_some() {
+                return Err(invalid_text(offset + start as u64));
+            }
+            let width = match buffer[start] {
+                0xF0.. => 4,
+                0xE0.. => 3,
+                _ => 2,
+            };
+            let count = a
+                .read(&h, &mut buffer[end..start + width])
+                .map_err(host_error)?;
+            if count == 0 {
+                return Err(invalid_text(offset + start as u64));
+            }
+            end += count;
         }
+        if out.write_all(&buffer[..end]).is_err() {
+            return Ok(());
+        }
+        offset += end as u64;
     }
-    let text = String::from_utf8(bytes).map_err(|_| {
-        AssetFailure::new(
-            "invalid-text",
-            "asset cat requires UTF-8; no transcoding is performed",
-        )
-    })?;
-    emit(
-        out,
-        json!({"text": text, "content_type": info.content_type}),
+}
+fn invalid_text(offset: u64) -> AssetFailure {
+    AssetFailure::new(
+        "invalid-text",
+        format!(
+            "asset cat requires UTF-8; no transcoding is performed (invalid byte at decoded offset {offset})"
+        ),
     )
+}
+pub fn stat(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<(), AssetFailure> {
+    validate_reference(&input.source)?;
+    let h = a.open(&input.source).map_err(host_error)?;
+    let mut value = info_json(a.info(&h));
+    value["source"] = Value::String(input.source);
+    emit(out, value)
 }
 pub fn attach(
     a: &impl AssetAccess,

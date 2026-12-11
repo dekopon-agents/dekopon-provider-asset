@@ -12,6 +12,7 @@ pub struct List;
 pub struct Remove;
 pub struct Send;
 pub struct Cat;
+pub struct Stat;
 pub struct Attach;
 
 impl Provider for AssetProvider {
@@ -20,7 +21,7 @@ impl Provider for AssetProvider {
     const DESCRIPTION: &'static str =
         "Manage conversation assets through broker-owned handles; attach is not send";
     type Args = commands::Args;
-    type Capabilities = (List, Remove, Send, Cat, Attach);
+    type Capabilities = (List, Remove, Send, Cat, Stat, Attach);
 
     fn propose(args: Self::Args, stdin_piped: bool) -> Result<Proposal<Self>, Usage> {
         commands::propose(args, stdin_piped)
@@ -78,11 +79,20 @@ capability!(
 capability!(
     Cat,
     "cat",
-    "Read at most 131072 decoded bytes of UTF-8 text or SVG source; binary refused",
+    "Stream UTF-8 text or SVG source raw to stdout; binary refused; metadata from asset.stat",
     EffectKind::ReadOnly,
     RiskLevel::Low,
     operations::Source,
     cat
+);
+capability!(
+    Stat,
+    "stat",
+    "Print one referenced asset's metadata as JSON, not its bytes",
+    EffectKind::ReadOnly,
+    RiskLevel::Low,
+    operations::Source,
+    stat
 );
 capability!(
     Attach,

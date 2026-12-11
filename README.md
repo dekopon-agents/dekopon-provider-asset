@@ -6,7 +6,8 @@ WASI, subprocesses or environment access. `run-command` only proposes; `invoke` 
 
 ```sh
 asset ls
-asset cat chat-asset:7
+asset cat chat-asset:7 | grep -n 'needle'
+asset stat chat-asset:7
 asset rm chat-asset:7
 asset send chat-asset:7
 printf 'hello\n' | asset attach --type text/plain
@@ -16,6 +17,7 @@ printf 'hello\n' | asset attach --type text/plain
 |---|---|---|---|
 | `ls` | `asset.ls` | read-only / low | none |
 | `cat chat-asset:N` | `asset.cat` | read-only / low | none |
+| `stat chat-asset:N` | `asset.stat` | read-only / low | none |
 | `rm chat-asset:N` | `asset.rm` | local-write / low | `remove: true` |
 | `send chat-asset:N` | `asset.send` | external-write / medium | `send: true` |
 | `attach --type <mime>` | `asset.attach` | local-write / low | `attach: true` |
@@ -38,20 +40,29 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 
 - `ls`: `{"assets":[...]}` with metadata (`id`, `content_type`, `encoding`, stored `bytes`,
   `seekable`, `origin`, `sent`). No reads or bytes.
-- `cat`: `{"text":"...","content_type":"..."}`. Only `text/*`, application `json`, `xml`,
-  `javascript`, `x-www-form-urlencoded`, application subtypes ending `+json` / `+xml`, or
-  `image/svg+xml`. SVG comes back as its source bytes: never parsed, rendered, entity-expanded
-  or reference-resolved. MIME parameters are accepted. Actual bytes must be UTF-8; no charset transcoding occurs.
-  Binary types are refused with `binary-content` naming the content type, before reading.
-  At most **131072 decoded bytes**; reads one extra byte to detect overflow, then refuses without
-  truncation. Invalid UTF-8 is `invalid-text`. Base64 storage is decoded by the host.
+- `cat`: the decoded text itself, raw on stdout, streamed in chunks: no envelope and no added
+  newline, so output ends where the file does. Select lines with the shell, for example
+  `| grep -n`, `| sed -n 'A,Bp'` or `| tail -n 50`; metadata comes from `stat`. Only `text/*`,
+  application `json`, `xml`, `javascript`, `x-www-form-urlencoded`, application subtypes ending
+  `+json` / `+xml`, or `image/svg+xml`. SVG comes back as its source bytes: never parsed,
+  rendered, entity-expanded or reference-resolved. MIME parameters are accepted. Binary types
+  are refused with `binary-content` naming the content type, before any byte is read or written.
+  Bytes must be UTF-8; no charset transcoding occurs. Validation is incremental: each chunk is
+  written only once valid, and a character split across its edge is completed by reading ahead
+  first. Invalid UTF-8 is `invalid-text` naming its decoded byte offset; nothing is written when
+  it falls in the first chunk, and text from earlier chunks already written stays written.
+  There is no provider size limit on `cat`; the shell caps what reaches the model. When stdout's
+  reader goes away, `cat` stops reading and the SDK exits 141. Base64 storage is decoded by the
+  host.
+- `stat`: `{...metadata...,"source":"chat-asset:7"}` for that one referenced asset, the same
+  fields as `ls`. No reads or bytes.
 - `rm`: `{"removed":"chat-asset:7"}` after host success. Sent assets cannot be removed.
 - `send`: `{"queued":"chat-asset:7"}` after host success, **not proof of delivery**.
 - `attach`: `{"attached":{...metadata...}}`, id `null` until the gateway numbers it. At most
   **131072 UTF-8 stdin bytes**; identity storage via allocate → write_all → attach. No automatic
   send, no `attachments` envelope. The gateway appends the numbered asset note.
 
-Each JSON stdout receipt is checked against **1,000,000 serialized bytes** including JSON
+Each JSON stdout receipt (every command but `cat`) is checked against **1,000,000 serialized bytes** including JSON
 escaping and its newline. Lower deployment bounds may still refuse.
 SDK errors retain their stable code and bounded message in the provider. The broker may instead
 report its sticky `asset-call-rejected` refusal; missing descriptors are refused before invoke.
@@ -74,6 +85,11 @@ constraintSets:
     risk: Low
     constraints: {}
   asset.cat:
+    provider: asset
+    effect: read-only
+    risk: Low
+    constraints: {}
+  asset.stat:
     provider: asset
     effect: read-only
     risk: Low
@@ -114,7 +130,8 @@ DEKOPON_PROVIDER_COMPONENT="$PWD/asset-provider.wasm" cargo test --locked
 For a worktree, use the absolute path to `provider-workflows/build.sh`.
 Native tests inject a private asset seam and cover bounded stdin, operations and effects.
 The component test requires `DEKOPON_PROVIDER_COMPONENT` and fails if unset; it exercises
-typed conformance, command proposals for `cat`/`send`/`rm`, host-level refusal, and a real
-`cat` of an SVG fixture through the broker host. Successful `send`/`rm` descriptor paths are
+typed conformance, command proposals for `cat`/`stat`/`send`/`rm`, host-level refusal, a real
+`cat` of an SVG fixture and a 262,145-byte text streamed byte for byte through the broker host,
+exit 141 when stdout closes early, and a real `stat`. Successful `send`/`rm` descriptor paths are
 native fake tests, not claimed as end-to-end gateway delivery tests. Shared CI checks imports and
 reproducibility. Release tags publish `ghcr.io/dekopon-agents/provider-asset:0.3.0`.
