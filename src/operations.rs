@@ -174,8 +174,14 @@ pub fn remove(
 pub fn send(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<(), AssetFailure> {
     validate_reference(&input.source)?;
     let h = a.open(&input.source).map_err(host_error)?;
+    let already_sent = a.info(&h).sent;
     a.send(&h).map_err(host_error)?;
-    emit(out, json!({"queued": input.source}))
+    let receipt = if already_sent {
+        json!({"already_sent": input.source})
+    } else {
+        json!({"queued": input.source})
+    };
+    emit(out, receipt)
 }
 pub fn cat(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<(), AssetFailure> {
     validate_reference(&input.source)?;

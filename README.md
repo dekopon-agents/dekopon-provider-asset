@@ -39,7 +39,9 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 ## Results and limits
 
 - `ls`: `{"assets":[...]}` with metadata (`id`, `content_type`, `encoding`, stored `bytes`,
-  `seekable`, `origin`, `sent`). No reads or bytes.
+  `seekable`, `origin`, `sent`). No reads or bytes. It sees only files named as `chat-asset:N`
+  in the same command, not the whole conversation: for that, read the conversation's file list,
+  and the numbered notes for files made this turn.
 - `cat`: the decoded text itself, raw on stdout, streamed in chunks: no envelope and no added
   newline, so output ends where the file does. Select lines with the shell, for example
   `| grep -n`, `| sed -n 'A,Bp'` or `| tail -n 50`; metadata comes from `stat`. Only `text/*`,
@@ -57,7 +59,9 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 - `stat`: `{...metadata...,"source":"chat-asset:7"}` for that one referenced asset, the same
   fields as `ls`. No reads or bytes.
 - `rm`: `{"removed":"chat-asset:7"}` after host success. Sent assets cannot be removed.
-- `send`: `{"queued":"chat-asset:7"}` after host success, **not proof of delivery**.
+- `send`: `{"queued":"chat-asset:7"}` after host success, **not proof of delivery**. A file
+  already marked sent succeeds with `{"already_sent":"chat-asset:7"}` and is not queued again.
+  The mark does not say which reply: it is also set by an earlier send in this same turn.
 - `attach`: `{"attached":{...metadata...}}`, id `null` until the gateway numbers it. At most
   **131072 UTF-8 stdin bytes**; identity storage via allocate → write_all → attach. No automatic
   send, no `attachments` envelope. The gateway appends the numbered asset note.
@@ -69,7 +73,7 @@ report its sticky `asset-call-rejected` refusal; missing descriptors are refused
 Nothing retries on failure.
 The host separately owns grants, 8 MiB decoded assets, five distinct invocation references,
 five attached outputs, and delivery limits. `send` queues this turn's reply only; a failed turn
-sends nothing. Duplicate sends are host no-ops; actual delivery and supported MIME types belong
+sends nothing. Duplicate sends are host no-ops, reported as `already_sent`; actual delivery and supported MIME types belong
 to the gateway transport, not this provider. `allocate` requires configured `assets.rootPath`.
 
 ## Example constraint sets

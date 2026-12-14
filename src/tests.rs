@@ -22,6 +22,7 @@ struct Fake {
     fail: Option<&'static str>,
     step: usize,
     encoding: Encoding,
+    sent: Cell<bool>,
 }
 impl Fake {
     fn new(kind: &str, data: &[u8]) -> Self {
@@ -34,6 +35,7 @@ impl Fake {
             fail: None,
             step: 997,
             encoding: Encoding::Identity,
+            sent: Cell::new(false),
         }
     }
     fn record(&self, name: &'static str) {
@@ -47,7 +49,7 @@ impl Fake {
             stored_bytes: self.stored,
             seekable: true,
             origin: "chat".into(),
-            sent: false,
+            sent: self.sent.get(),
         }
     }
     fn check(&self, name: &'static str) -> Result<(), AssetError> {
@@ -89,7 +91,9 @@ impl AssetAccess for Fake {
         self.check("remove")
     }
     fn send(&self, _: &bool) -> Result<(), AssetError> {
-        self.check("send")
+        self.check("send")?;
+        self.sent.set(true);
+        Ok(())
     }
     fn allocate(&self, _: &str, _: Encoding) -> Result<(), AssetError> {
         self.check("allocate")
@@ -193,7 +197,7 @@ fn reference_proposes_and_opens_as_written(command: &str, effect: &str) {
         _ => unreachable!(),
     }
     .unwrap();
-    let expected: &[&str] = if command == "cat" {
+    let expected: &[&str] = if matches!(command, "cat" | "send") {
         &["open", "info", effect]
     } else {
         &["open", effect]
@@ -297,7 +301,7 @@ fn send_remove_and_cat_keep_distinct_effects_and_raw_text() {
     fake.calls.borrow_mut().clear();
     out.clear();
     operations::send(&fake, source(), &mut out).unwrap();
-    assert_eq!(*fake.calls.borrow(), ["open", "send"]);
+    assert_eq!(*fake.calls.borrow(), ["open", "info", "send"]);
     fake.calls.borrow_mut().clear();
     out.clear();
     operations::cat(&fake, source(), &mut out).unwrap();
@@ -466,13 +470,63 @@ fn stat_prints_metadata_and_source_without_reading() {
 }
 
 #[test]
-fn cat_help_shows_pipeline_examples() {
+fn send_reports_queued_once_then_already_sent() {
+    let fake = Fake::new("text/plain", b"hello");
+    for receipt in [
+        "{\"queued\":\"chat-asset:7\"}\n",
+        "{\"already_sent\":\"chat-asset:7\"}\n",
+        "{\"already_sent\":\"chat-asset:7\"}\n",
+    ] {
+        fake.calls.borrow_mut().clear();
+        let mut out = Vec::new();
+        operations::send(&fake, source(), &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), receipt);
+        assert_eq!(*fake.calls.borrow(), ["open", "info", "send"]);
+    }
+}
+
+#[test]
+fn send_of_an_already_sent_file_still_reports_a_host_refusal() {
+    let mut fake = Fake::new("text/plain", b"hello");
+    fake.sent.set(true);
+    fake.fail = Some("send");
+    let mut out = Vec::new();
+    let error = operations::send(&fake, source(), &mut out).unwrap_err();
+    assert_eq!(error.code().as_str(), "denied");
+    assert!(out.is_empty());
+}
+
+fn rendered_help(command: &[&str]) -> String {
     let CommandRunOutcome::Rendered { stdout, status, .. } =
-        provider::command::<AssetProvider>(&words(&["cat", "--help"]), false)
+        provider::command::<AssetProvider>(&words(command), false)
     else {
-        panic!("expected rendered help");
+        panic!("expected rendered help for {command:?}");
     };
     assert_eq!(status, 0);
+    stdout
+}
+
+#[test]
+fn help_says_what_ls_sees_and_where_the_file_list_is() {
+    for command in [&["--help"][..], &["ls", "--help"][..]] {
+        let stdout = rendered_help(command);
+        for line in [
+            "List metadata for files named in this same command, not the conversation's files",
+            "asset ls sees only files named as chat-asset:N in the same command.",
+            "For every file in the chat, read the conversation's file list.",
+            "For a file made this turn, read the numbered note that announced it.",
+        ] {
+            assert!(
+                stdout.contains(line),
+                "{command:?} lacks {line:?}: {stdout}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cat_help_shows_pipeline_examples() {
+    let stdout = rendered_help(&["cat", "--help"]);
     for example in [
         "asset cat chat-asset:7 | grep -n 'needle'",
         "asset cat chat-asset:7 | sed -n '39990,40010p'",
@@ -628,7 +682,7 @@ fn host_failures_preserve_code_and_stop_later_effects() {
     for (operation, failing, expected) in [
         ("rm", "open", &["open"][..]),
         ("rm", "remove", &["open", "remove"][..]),
-        ("send", "send", &["open", "send"][..]),
+        ("send", "send", &["open", "info", "send"][..]),
         ("cat", "read", &["open", "info", "read"][..]),
         ("attach", "allocate", &["allocate"][..]),
         ("attach", "write", &["allocate", "write"][..]),

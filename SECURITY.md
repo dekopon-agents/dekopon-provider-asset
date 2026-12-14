@@ -10,8 +10,8 @@ The component imports `dekopon:asset/asset@0.1.0` and `dekopon:stdio/streams@0.1
 `run-command` parses argv and the piped-input marker without reading stdin; after authorization,
 `invoke` opens exact `chat-asset:<N>` references passed by the gateway. Listing metadata
 does not authorize opening unreferenced files. The broker owns attach/remove/send grants and
-transactional effects. Attaching never sends; send success only means queued for this turn,
-not delivered. No filesystem paths, HTTP, durable storage, WASI, environment or subprocesses.
+transactional effects. Attaching never sends; send success only means queued for this turn
+or already marked sent, not delivered. No filesystem paths, HTTP, durable storage, WASI, environment or subprocesses.
 
 Input schemas are closed and enforced in Rust, not trusted to the host. The SDK parses wire JSON
 first; duplicate names have serde_json's last-value behavior and cannot be detected afterward.

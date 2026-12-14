@@ -90,6 +90,14 @@ fn real_component_streams_large_text_byte_for_byte() -> Result<(), Box<dyn std::
         .call("asset.cat", json!({"source":"chat-asset:7"}))?;
     assert_eq!(streamed.status, 0, "{}", streamed.stderr);
     assert!(streamed.stdout == text, "stdout differs from the source");
+    let split = "x🦀é€\n".repeat(4_000).into_bytes();
+    assert!(std::str::from_utf8(&split[..8_192]).is_err());
+    let streamed = Harness::<AssetProvider>::get(&path)
+        .asset(7, "text/plain", split.clone())
+        .assets(AssetConstraints::default())
+        .call("asset.cat", json!({"source":"chat-asset:7"}))?;
+    assert_eq!(streamed.status, 0, "{}", streamed.stderr);
+    assert!(streamed.stdout == split, "split characters differ");
     let closed = Harness::<AssetProvider>::get(&path)
         .asset(7, "text/plain", text)
         .assets(AssetConstraints::default())

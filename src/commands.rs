@@ -2,11 +2,17 @@ use crate::{AssetProvider, Attach, Cat, List, Remove, Send, Stat, operations};
 use clap::{Parser, Subcommand};
 use dekopon_provider_sdk::provider::{Proposal, Usage};
 
+const FILE_LIST_HELP: &str = "Finding files:
+  asset ls sees only files named as chat-asset:N in the same command.
+  For every file in the chat, read the conversation's file list.
+  For a file made this turn, read the numbered note that announced it.";
+
 #[derive(Parser)]
 #[command(
     name = "asset",
     version,
-    about = "Manage conversation assets; attaching does not send"
+    about = "Manage conversation assets; attaching does not send",
+    after_help = FILE_LIST_HELP
 )]
 pub struct Args {
     #[command(subcommand)]
@@ -15,7 +21,8 @@ pub struct Args {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// List conversation asset metadata.
+    /// List metadata for files named in this same command, not the conversation's files.
+    #[command(after_help = FILE_LIST_HELP)]
     Ls,
     /// Remove an unsent asset.
     Rm {
@@ -23,7 +30,7 @@ pub enum Command {
         #[arg(value_name = "chat-asset:N")]
         reference: String,
     },
-    /// Queue an asset for this turn's reply.
+    /// Queue an asset for this turn's reply, or report it as already sent.
     Send {
         /// Reference as its own unquoted word, for example chat-asset:7.
         #[arg(value_name = "chat-asset:N")]
