@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+- `asset cat` writes the file's raw UTF-8 text to stdout, streamed, instead of a JSON envelope, and no longer refuses past 131072 bytes; pipe it to grep -n, sed -n or tail. Metadata moves to the new `asset stat`.
+
 ## [0.3.2] - 2026-12-11
 
 - `asset cat` reads an uploaded SVG as inert source text.
