@@ -97,7 +97,6 @@ pub fn validate_type(value: &str) -> Result<(), AssetFailure> {
 pub trait AssetAccess {
     type Handle;
     type Writer;
-    fn list(&self) -> Vec<Info>;
     fn open(&self, reference: &str) -> Result<Self::Handle, AssetError>;
     fn info(&self, handle: &Self::Handle) -> Info;
     fn read(&self, handle: &Self::Handle, buffer: &mut [u8]) -> Result<usize, AssetError>;
@@ -111,9 +110,6 @@ pub struct Host(pub GrantedAssets);
 impl AssetAccess for Host {
     type Handle = asset::Handle;
     type Writer = asset::Writer;
-    fn list(&self) -> Vec<Info> {
-        self.0.list()
-    }
     fn open(&self, r: &str) -> Result<Self::Handle, AssetError> {
         self.0.open(r)
     }
@@ -155,11 +151,9 @@ fn emit(out: &mut impl Write, value: Value) -> Result<(), AssetFailure> {
         .and_then(|_| out.write_all(b"\n"))
         .map_err(|_| AssetFailure::new("output-closed", "stdout's reader has gone"))
 }
-pub fn list(a: &impl AssetAccess, _: Empty, out: &mut impl Write) -> Result<(), AssetFailure> {
-    emit(
-        out,
-        json!({"assets": a.list().into_iter().map(info_json).collect::<Vec<_>>()}),
-    )
+pub fn list(_: &impl AssetAccess, _: Empty, _: &mut impl Write) -> Result<(), AssetFailure> {
+    // The gateway writes the chat's file list after a successful invocation.
+    Ok(())
 }
 pub fn remove(
     a: &impl AssetAccess,

@@ -66,10 +66,6 @@ impl Fake {
 impl AssetAccess for Fake {
     type Handle = bool;
     type Writer = ();
-    fn list(&self) -> Vec<Info> {
-        self.record("list");
-        vec![self.metadata(false)]
-    }
     fn open(&self, reference: &str) -> Result<bool, AssetError> {
         assert_eq!(reference, "chat-asset:7");
         self.check("open")?;
@@ -507,14 +503,16 @@ fn rendered_help(command: &[&str]) -> String {
 }
 
 #[test]
-fn help_says_what_ls_sees_and_where_the_file_list_is() {
+fn help_shows_how_to_find_and_reference_chat_files() {
     for command in [&["--help"][..], &["ls", "--help"][..]] {
         let stdout = rendered_help(command);
+        assert!(stdout.len() < 2048, "{command:?}: {} bytes", stdout.len());
         for line in [
-            "List metadata for files named in this same command, not the conversation's files",
-            "asset ls sees only files named as chat-asset:N in the same command.",
-            "For every file in the chat, read the conversation's file list.",
-            "For a file made this turn, read the numbered note that announced it.",
+            "asset ls lists every file in this chat, newest first.",
+            "number, name, type and size",
+            "asset ls | grep -i pdf",
+            "Pass the number to other commands as chat-asset:N",
+            "asset stat chat-asset:7",
         ] {
             assert!(
                 stdout.contains(line),
@@ -591,15 +589,7 @@ fn malformed_references_and_mime_are_refused_before_imports() {
 }
 
 #[test]
-fn listing_is_metadata_only_and_cat_checks_utf8_and_mime() {
-    let fake = Fake::new("image/png", b"private bytes");
-    let mut out = Vec::new();
-    operations::list(&fake, operations::Empty {}, &mut out).unwrap();
-    let listed: serde_json::Value = serde_json::from_slice(&out).unwrap();
-    assert_eq!(listed["assets"][0]["id"], 7);
-    assert_eq!(listed["assets"][0]["content_type"], "image/png");
-    assert!(!String::from_utf8(out).unwrap().contains("private bytes"));
-    assert_eq!(*fake.calls.borrow(), ["list"]);
+fn cat_accepts_utf8_text_and_structured_media_types() {
     for kind in [
         "text/plain; charset=utf-8",
         "application/json",

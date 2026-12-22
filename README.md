@@ -38,10 +38,10 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 
 ## Results and limits
 
-- `ls`: `{"assets":[...]}` with metadata (`id`, `content_type`, `encoding`, stored `bytes`,
-  `seekable`, `origin`, `sent`). No reads or bytes. It sees only files named as `chat-asset:N`
-  in the same command, not the whole conversation: for that, read the conversation's file list,
-  and the numbered notes for files made this turn.
+- `asset ls` lists every file in this chat, newest first, with its number, name, type and size.
+  Pipe the list to filter it, as in `asset ls | grep -i pdf`. Pass the number to other commands
+  as `chat-asset:N`, for example `asset stat chat-asset:7`. The gateway writes the list.
+  Outside a gateway, `asset ls` prints nothing.
 - `cat`: the decoded text itself, raw on stdout, streamed in chunks: no envelope and no added
   newline, so output ends where the file does. Select lines with the shell, for example
   `| grep -n`, `| sed -n 'A,Bp'` or `| tail -n 50`; metadata comes from `stat`. Only `text/*`,
@@ -56,8 +56,8 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
   There is no provider size limit on `cat`; the shell caps what reaches the model. When stdout's
   reader goes away, `cat` stops reading and the SDK exits 141. Base64 storage is decoded by the
   host.
-- `stat`: `{...metadata...,"source":"chat-asset:7"}` for that one referenced asset, the same
-  fields as `ls`. No reads or bytes.
+- `stat`: `{...metadata...,"source":"chat-asset:7"}` for one referenced asset. Metadata includes
+  `id`, `content_type`, `encoding`, stored `bytes`, `seekable`, `origin` and `sent`. No reads or bytes.
 - `rm`: `{"removed":"chat-asset:7"}` after host success. Sent assets cannot be removed.
 - `send`: `{"queued":"chat-asset:7"}` after host success, **not proof of delivery**. A file
   already marked sent succeeds with `{"already_sent":"chat-asset:7"}` and is not queued again.
@@ -66,8 +66,8 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
   **131072 UTF-8 stdin bytes**; identity storage via allocate → write_all → attach. No automatic
   send, no `attachments` envelope. The gateway appends the numbered asset note.
 
-Each JSON stdout receipt (every command but `cat`) is checked against **1,000,000 serialized bytes** including JSON
-escaping and its newline. Lower deployment bounds may still refuse.
+Each JSON stdout receipt (`stat`, `rm`, `send` and `attach`) is checked against **1,000,000
+serialized bytes** including JSON escaping and its newline. Lower deployment bounds may still refuse.
 SDK errors retain their stable code and bounded message in the provider. The broker may instead
 report its sticky `asset-call-rejected` refusal; missing descriptors are refused before invoke.
 Nothing retries on failure.
@@ -134,7 +134,8 @@ DEKOPON_PROVIDER_COMPONENT="$PWD/asset-provider.wasm" cargo test --locked
 For a worktree, use the absolute path to `provider-workflows/build.sh`.
 Native tests inject a private asset seam and cover bounded stdin, operations and effects.
 The component test requires `DEKOPON_PROVIDER_COMPONENT` and fails if unset; it exercises
-typed conformance, command proposals for `cat`/`stat`/`send`/`rm`, host-level refusal, a real
+typed conformance, silent `ls` with and without files, command proposals for
+`cat`/`stat`/`send`/`rm`, host-level refusal, a real
 `cat` of an SVG fixture and a 262,145-byte text streamed byte for byte through the broker host,
 exit 141 when stdout closes early, and a real `stat`. Successful `send`/`rm` descriptor paths are
 native fake tests, not claimed as end-to-end gateway delivery tests. Shared CI checks imports and
