@@ -11,6 +11,24 @@ fn component() -> PathBuf {
         .expect("DEKOPON_PROVIDER_COMPONENT must point at the freshly built component")
         .into()
 }
+
+#[test]
+fn real_component_ls_is_silent_with_and_without_files() -> Result<(), Box<dyn std::error::Error>> {
+    let path = component();
+    for harness in [
+        Harness::<AssetProvider>::get(&path),
+        Harness::<AssetProvider>::get(&path).asset(7, "text/plain", "hello"),
+    ] {
+        let result = harness
+            .assets(AssetConstraints::default())
+            .call("asset.ls", json!({}))?;
+        assert_eq!(result.status, 0, "{}", result.stderr);
+        assert!(result.stdout.is_empty(), "{:?}", result.stdout);
+        assert!(result.stderr.is_empty(), "{}", result.stderr);
+    }
+    Ok(())
+}
+
 #[test]
 fn real_component_conforms_and_refuses_ungranted_asset_effects()
 -> Result<(), Box<dyn std::error::Error>> {

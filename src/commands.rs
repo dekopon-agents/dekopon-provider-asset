@@ -3,9 +3,12 @@ use clap::{Parser, Subcommand};
 use dekopon_provider_sdk::provider::{Proposal, Usage};
 
 const FILE_LIST_HELP: &str = "Finding files:
-  asset ls sees only files named as chat-asset:N in the same command.
-  For every file in the chat, read the conversation's file list.
-  For a file made this turn, read the numbered note that announced it.";
+  asset ls lists every file in this chat, newest first.
+  Each row shows the file's number, name, type and size.
+  Pipe the list to grep to find PDFs.
+    asset ls | grep -i pdf
+  Pass the number to other commands as chat-asset:N.
+    asset stat chat-asset:7";
 
 #[derive(Parser)]
 #[command(
@@ -21,7 +24,7 @@ pub struct Args {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// List metadata for files named in this same command, not the conversation's files.
+    /// List files in this chat.
     #[command(after_help = FILE_LIST_HELP)]
     Ls,
     /// Remove an unsent asset.

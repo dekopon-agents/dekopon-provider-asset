@@ -52,7 +52,7 @@ macro_rules! capability {
 capability!(
     List,
     "ls",
-    "List metadata, not permission to open assets",
+    "asset ls lists every file in this chat, newest first, with its number, name, type and size. Filter with asset ls | grep -i pdf. Pass the number to other commands as chat-asset:N. Outside a gateway, asset ls prints nothing.",
     EffectKind::ReadOnly,
     RiskLevel::Low,
     operations::Empty,
