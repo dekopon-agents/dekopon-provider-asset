@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+### Changed
+
+- `asset ls` prints the gateway's list of every file in the chat, newest first, instead of JSON. The list needs a gateway on Dekopon 0.128.0 or newer; outside one it prints nothing.
+
 ## [0.4.0] - 2026-12-15
 
 - `asset cat` writes the file's raw UTF-8 text to stdout, streamed, instead of a JSON envelope, and no longer refuses past 131072 bytes; pipe it to grep -n, sed -n or tail. Metadata moves to the new `asset stat`.
