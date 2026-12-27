@@ -30,12 +30,15 @@
   },
   {
     "id": "asset.send",
-    "description": "Queue delivery on this turn's reply (requires asset.send)",
+    "description": "Queue a file for this reply (requires asset.send). To request a file name, use asset send chat-asset:7 --name days.txt. A repeat reports already_sent and keeps the first name.",
     "effect": "external-write",
     "risk": "Medium",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "name": {
+          "type": ["string", "null"]
+        },
         "source": {
           "pattern": "^chat-asset:(0|[1-9][0-9]*)$",
           "type": "string"

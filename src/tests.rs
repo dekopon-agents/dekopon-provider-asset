@@ -1,6 +1,6 @@
 use crate::{
     AssetProvider, MAX_TEXT_BYTES,
-    operations::{self, AssetAccess, Attachment, Source},
+    operations::{self, AssetAccess, Attachment, SendInput, Source},
 };
 use dekopon_provider_sdk::{
     CommandRunOutcome, EffectKind,
@@ -23,6 +23,7 @@ struct Fake {
     step: usize,
     encoding: Encoding,
     sent: Cell<bool>,
+    requested_names: RefCell<Vec<String>>,
 }
 impl Fake {
     fn new(kind: &str, data: &[u8]) -> Self {
@@ -36,6 +37,7 @@ impl Fake {
             step: 997,
             encoding: Encoding::Identity,
             sent: Cell::new(false),
+            requested_names: RefCell::new(Vec::new()),
         }
     }
     fn record(&self, name: &'static str) {
@@ -86,8 +88,22 @@ impl AssetAccess for Fake {
     fn remove(&self, _: &bool) -> Result<(), AssetError> {
         self.check("remove")
     }
-    fn send(&self, _: &bool) -> Result<(), AssetError> {
+    fn send(&self, attached: &bool) -> Result<(), AssetError> {
+        assert!(!attached);
         self.check("send")?;
+        self.sent.set(true);
+        Ok(())
+    }
+    fn send_as(&self, attached: &bool, name: &str) -> Result<(), AssetError> {
+        assert!(!attached);
+        self.requested_names.borrow_mut().push(name.into());
+        self.check("send_as")?;
+        if name.contains('/') {
+            return Err(AssetError {
+                code: AssetErrorCode::Denied,
+                message: "Remove slashes and backslashes from the file name.".into(),
+            });
+        }
         self.sent.set(true);
         Ok(())
     }
@@ -157,6 +173,7 @@ fn typed_manifest_and_proposals_preserve_authority() {
             capability,
             input: got,
             secret_use,
+            memory: None,
         } = provider::command::<AssetProvider>(&words(&cmd), piped)
         else {
             panic!("proposal for {cmd:?}")
@@ -170,35 +187,51 @@ fn typed_manifest_and_proposals_preserve_authority() {
         CommandRunOutcome::Failed { .. }
     ));
 }
-fn reference_proposes_and_opens_as_written(command: &str, effect: &str) {
+fn reference_proposal(args: &[&str]) -> serde_json::Value {
     let CommandRunOutcome::Proposed {
         capability,
         input,
-        secret_use,
-    } = provider::command::<AssetProvider>(&words(&[command, "chat-asset:7"]), false)
+        secret_use: None,
+        memory: None,
+    } = provider::command::<AssetProvider>(&words(args), false)
     else {
-        panic!("expected reference proposal for {command}");
+        panic!("expected reference proposal for {args:?}");
     };
-    assert_eq!(capability.as_str(), format!("asset.{command}"));
+    assert_eq!(capability.as_str(), format!("asset.{}", args[0]));
+    input
+}
+
+fn reference_proposes_and_opens_as_written(command: &str, effect: &str) {
+    let input = reference_proposal(&[command, "chat-asset:7"]);
     assert_eq!(input, json!({"source":"chat-asset:7"}));
-    assert!(secret_use.is_none());
     let source: Source = serde_json::from_value(input).unwrap();
     let fake = Fake::new("text/plain", b"");
     let mut output = Vec::new();
     match command {
         "cat" => operations::cat(&fake, source, &mut output),
         "stat" => operations::stat(&fake, source, &mut output),
-        "send" => operations::send(&fake, source, &mut output),
         "rm" => operations::remove(&fake, source, &mut output),
         _ => unreachable!(),
     }
     .unwrap();
-    let expected: &[&str] = if matches!(command, "cat" | "send") {
+    let expected: &[&str] = if command == "cat" {
         &["open", "info", effect]
     } else {
         &["open", effect]
     };
     assert_eq!(*fake.calls.borrow(), expected);
+}
+
+fn proposed_send(name: Option<&str>) -> SendInput {
+    let mut args = vec!["send", "chat-asset:7"];
+    let mut expected = json!({"source":"chat-asset:7"});
+    if let Some(name) = name {
+        args.extend(["--name", name]);
+        expected["name"] = json!(name);
+    }
+    let input = reference_proposal(&args);
+    assert_eq!(input, expected);
+    serde_json::from_value(input).unwrap()
 }
 
 fn invalid_arguments_fail_without_proposal(command: &str) {
@@ -222,7 +255,14 @@ fn stat_proposes_and_opens_reference_as_written() {
 }
 #[test]
 fn send_proposes_and_opens_reference_as_written() {
-    reference_proposes_and_opens_as_written("send", "send");
+    for (name, method) in [(Some("días hábiles.txt"), "send_as"), (None, "send")] {
+        let fake = Fake::new("text/plain", b"hello");
+        let mut out = Vec::new();
+        operations::send(&fake, proposed_send(name), &mut out).unwrap();
+        assert_eq!(*fake.calls.borrow(), ["open", "info", method]);
+        assert_eq!(*fake.requested_names.borrow(), name.as_slice());
+        assert_eq!(out, b"{\"queued\":\"chat-asset:7\"}\n");
+    }
 }
 #[test]
 fn rm_proposes_and_opens_reference_as_written() {
@@ -239,6 +279,25 @@ fn stat_invalid_arguments_fail_without_proposal() {
 #[test]
 fn send_invalid_arguments_fail_without_proposal() {
     invalid_arguments_fail_without_proposal("send");
+    let args = words(&["send", "chat-asset:07", "--name", "days.txt"]);
+    let CommandRunOutcome::Failed { error } = provider::command::<AssetProvider>(&args, false)
+    else {
+        panic!("expected invalid reference to fail before proposal");
+    };
+    assert_eq!(error.code, "usage");
+    assert!(error.message.contains("chat-asset:N"));
+
+    let args = words(&["send", "chat-asset:7", "--name"]);
+    let CommandRunOutcome::Rendered { status, stderr, .. } =
+        provider::command::<AssetProvider>(&args, false)
+    else {
+        panic!("expected missing name to fail before proposal");
+    };
+    assert_eq!(status, 2);
+    assert!(
+        stderr.contains("a value is required for '--name <FILE>'"),
+        "{stderr}"
+    );
 }
 #[test]
 fn rm_invalid_arguments_fail_without_proposal() {
@@ -296,7 +355,7 @@ fn send_remove_and_cat_keep_distinct_effects_and_raw_text() {
     assert_eq!(*fake.calls.borrow(), ["open", "remove"]);
     fake.calls.borrow_mut().clear();
     out.clear();
-    operations::send(&fake, source(), &mut out).unwrap();
+    operations::send(&fake, proposed_send(None), &mut out).unwrap();
     assert_eq!(*fake.calls.borrow(), ["open", "info", "send"]);
     fake.calls.borrow_mut().clear();
     out.clear();
@@ -468,16 +527,43 @@ fn stat_prints_metadata_and_source_without_reading() {
 #[test]
 fn send_reports_queued_once_then_already_sent() {
     let fake = Fake::new("text/plain", b"hello");
-    for receipt in [
-        "{\"queued\":\"chat-asset:7\"}\n",
-        "{\"already_sent\":\"chat-asset:7\"}\n",
-        "{\"already_sent\":\"chat-asset:7\"}\n",
+    for (name, method, receipt) in [
+        (
+            Some("days.txt"),
+            "send_as",
+            "{\"queued\":\"chat-asset:7\"}\n",
+        ),
+        (
+            Some("new.txt"),
+            "send_as",
+            "{\"already_sent\":\"chat-asset:7\"}\n",
+        ),
+        (None, "send", "{\"already_sent\":\"chat-asset:7\"}\n"),
     ] {
         fake.calls.borrow_mut().clear();
         let mut out = Vec::new();
-        operations::send(&fake, source(), &mut out).unwrap();
+        operations::send(&fake, proposed_send(name), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), receipt);
-        assert_eq!(*fake.calls.borrow(), ["open", "info", "send"]);
+        assert_eq!(*fake.calls.borrow(), ["open", "info", method]);
+    }
+}
+
+#[test]
+fn send_preserves_name_refusal_without_retry_or_receipt() {
+    for sent in [false, true] {
+        let fake = Fake::new("text/plain", b"hello");
+        fake.sent.set(sent);
+        let mut out = Vec::new();
+        let input = proposed_send(Some("dir/days.txt"));
+        let error = operations::send(&fake, input, &mut out).unwrap_err();
+        assert_eq!(error.code().as_str(), "denied");
+        assert_eq!(
+            error.to_string(),
+            "Remove slashes and backslashes from the file name."
+        );
+        assert_eq!(*fake.calls.borrow(), ["open", "info", "send_as"]);
+        assert_eq!(*fake.requested_names.borrow(), ["dir/days.txt"]);
+        assert!(out.is_empty());
     }
 }
 
@@ -487,7 +573,7 @@ fn send_of_an_already_sent_file_still_reports_a_host_refusal() {
     fake.sent.set(true);
     fake.fail = Some("send");
     let mut out = Vec::new();
-    let error = operations::send(&fake, source(), &mut out).unwrap_err();
+    let error = operations::send(&fake, proposed_send(None), &mut out).unwrap_err();
     assert_eq!(error.code().as_str(), "denied");
     assert!(out.is_empty());
 }
@@ -523,6 +609,14 @@ fn help_shows_how_to_find_and_reference_chat_files() {
 }
 
 #[test]
+fn send_help_shows_name_and_duplicate_behavior() {
+    assert!(rendered_help(&["--help"]).contains("--name"));
+    let stdout = rendered_help(&["send", "--help"]);
+    assert!(stdout.contains("asset send chat-asset:7 --name days.txt"));
+    assert!(stdout.contains("already_sent and keeps the first name"));
+}
+
+#[test]
 fn cat_help_shows_pipeline_examples() {
     let stdout = rendered_help(&["cat", "--help"]);
     for example in [
@@ -549,7 +643,16 @@ fn malformed_references_and_mime_are_refused_before_imports() {
     ] {
         for call in [
             operations::remove as fn(&Fake, Source, &mut Vec<u8>) -> _,
-            operations::send,
+            |fake, input, out| {
+                operations::send(
+                    fake,
+                    SendInput {
+                        source: input.source,
+                        name: Some("days.txt".into()),
+                    },
+                    out,
+                )
+            },
             operations::cat,
             operations::stat,
         ] {
@@ -683,7 +786,7 @@ fn host_failures_preserve_code_and_stop_later_effects() {
         let mut out = Vec::new();
         let error = match operation {
             "rm" => operations::remove(&fake, source(), &mut out),
-            "send" => operations::send(&fake, source(), &mut out),
+            "send" => operations::send(&fake, proposed_send(None), &mut out),
             "cat" => operations::cat(&fake, source(), &mut out),
             "attach" => operations::attach_from(
                 &fake,

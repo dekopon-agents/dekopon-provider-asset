@@ -1,6 +1,7 @@
 # dekopon-provider-asset
 
-Dekopon conversation assets, provider **0.3.0** (Dekopon SDK 0.106.0 from crates.io). Command word: `asset`.
+Dekopon conversation assets (Dekopon SDK 0.151.0 from crates.io). Command word: `asset`.
+Use a gateway and broker with named send support (0.151.0 or later).
 Assets stay in broker-owned handles, not data URLs or byte envelopes. No paths, HTTP, storage,
 WASI, subprocesses or environment access. `run-command` only proposes; `invoke` calls the host.
 
@@ -8,8 +9,8 @@ WASI, subprocesses or environment access. `run-command` only proposes; `invoke` 
 asset ls
 asset cat chat-asset:7 | grep -n 'needle'
 asset stat chat-asset:7
-asset rm chat-asset:7
-asset send chat-asset:7
+asset rm chat-asset:6
+asset send chat-asset:7 --name days.txt
 printf 'hello\n' | asset attach --type text/plain
 ```
 
@@ -19,7 +20,7 @@ printf 'hello\n' | asset attach --type text/plain
 | `cat chat-asset:N` | `asset.cat` | read-only / low | none |
 | `stat chat-asset:N` | `asset.stat` | read-only / low | none |
 | `rm chat-asset:N` | `asset.rm` | local-write / low | `remove: true` |
-| `send chat-asset:N` | `asset.send` | external-write / medium | `send: true` |
+| `send chat-asset:N [--name FILE]` | `asset.send` | external-write / medium | `send: true` |
 | `attach --type <mime>` | `asset.attach` | local-write / low | `attach: true` |
 
 Pass `chat-asset:N` as its own unquoted word; `N` is a canonical unsigned 64-bit decimal
@@ -59,9 +60,13 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
 - `stat`: `{...metadata...,"source":"chat-asset:7"}` for one referenced asset. Metadata includes
   `id`, `content_type`, `encoding`, stored `bytes`, `seekable`, `origin` and `sent`. No reads or bytes.
 - `rm`: `{"removed":"chat-asset:7"}` after host success. Sent assets cannot be removed.
-- `send`: `{"queued":"chat-asset:7"}` after host success, **not proof of delivery**. A file
-  already marked sent succeeds with `{"already_sent":"chat-asset:7"}` and is not queued again.
-  The mark does not say which reply: it is also set by an earlier send in this same turn.
+- `asset send chat-asset:7 --name days.txt` requests the file name `days.txt` for this reply.
+  Quote names with spaces, as in `--name "días hábiles.txt"`. Use `asset send chat-asset:7` for the default name.
+  The provider passes the name unchanged to the host for validation. If the host refuses it,
+  correct the name and try again. The provider never retries with a generated name.
+  A successful first send prints `{"queued":"chat-asset:7"}`. Delivery can still fail, and
+  the chat service can change the name. A valid repeat, even in the same turn, reports
+  `{"already_sent":"chat-asset:7"}` and keeps the first name without queuing another copy.
 - `attach`: `{"attached":{...metadata...}}`, id `null` until the gateway numbers it. At most
   **131072 UTF-8 stdin bytes**; identity storage via allocate → write_all → attach. No automatic
   send, no `attachments` envelope. The gateway appends the numbered asset note.
@@ -120,7 +125,7 @@ constraintSets:
 
 ## Build and validate
 
-Rust 1.98.1, wasm32-unknown-unknown. Use the sibling shared provider-workflows checkout:
+Rust 1.100.1, wasm32-unknown-unknown. Use the sibling shared provider-workflows checkout:
 
 ```sh
 cargo fmt --all -- --check
@@ -135,8 +140,8 @@ For a worktree, use the absolute path to `provider-workflows/build.sh`.
 Native tests inject a private asset seam and cover bounded stdin, operations and effects.
 The component test requires `DEKOPON_PROVIDER_COMPONENT` and fails if unset; it exercises
 typed conformance, silent `ls` with and without files, command proposals for
-`cat`/`stat`/`send`/`rm`, host-level refusal, a real
+`cat`/`stat`/`send`/`rm`, host refusals including a slash in a requested file name, a real
 `cat` of an SVG fixture and a 262,145-byte text streamed byte for byte through the broker host,
 exit 141 when stdout closes early, and a real `stat`. Successful `send`/`rm` descriptor paths are
 native fake tests, not claimed as end-to-end gateway delivery tests. Shared CI checks imports and
-reproducibility. Release tags publish `ghcr.io/dekopon-agents/provider-asset:0.3.0`.
+reproducibility. Release tags publish `ghcr.io/dekopon-agents/provider-asset:<version>`.

@@ -70,10 +70,10 @@ capability!(
 capability!(
     Send,
     "send",
-    "Queue delivery on this turn's reply (requires asset.send)",
+    "Queue a file for this reply (requires asset.send). To request a file name, use asset send chat-asset:7 --name days.txt. A repeat reports already_sent and keeps the first name.",
     EffectKind::ExternalWrite,
     RiskLevel::Medium,
-    operations::Source,
+    operations::SendInput,
     send
 );
 capability!(

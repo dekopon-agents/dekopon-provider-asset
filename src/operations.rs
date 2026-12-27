@@ -12,6 +12,7 @@ use std::{
 };
 
 const CAT_CHUNK_BYTES: usize = 8192;
+const SOURCE_PATTERN: &str = "^chat-asset:(0|[1-9][0-9]*)$";
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -19,8 +20,16 @@ pub struct Empty {}
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
-    #[schemars(regex(pattern = "^chat-asset:(0|[1-9][0-9]*)$"))]
+    #[schemars(regex(pattern = SOURCE_PATTERN))]
     pub source: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SendInput {
+    #[schemars(regex(pattern = SOURCE_PATTERN))]
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +111,7 @@ pub trait AssetAccess {
     fn read(&self, handle: &Self::Handle, buffer: &mut [u8]) -> Result<usize, AssetError>;
     fn remove(&self, handle: &Self::Handle) -> Result<(), AssetError>;
     fn send(&self, handle: &Self::Handle) -> Result<(), AssetError>;
+    fn send_as(&self, handle: &Self::Handle, name: &str) -> Result<(), AssetError>;
     fn allocate(&self, content_type: &str, encoding: Encoding) -> Result<Self::Writer, AssetError>;
     fn write_all(&self, writer: &Self::Writer, bytes: &[u8]) -> Result<(), AssetError>;
     fn attach(&self, writer: Self::Writer) -> Result<Self::Handle, AssetError>;
@@ -124,6 +134,9 @@ impl AssetAccess for Host {
     }
     fn send(&self, h: &Self::Handle) -> Result<(), AssetError> {
         self.0.send(h)
+    }
+    fn send_as(&self, h: &Self::Handle, name: &str) -> Result<(), AssetError> {
+        self.0.send_as(h, name)
     }
     fn allocate(&self, t: &str, e: Encoding) -> Result<Self::Writer, AssetError> {
         self.0.allocate(t, e)
@@ -165,11 +178,19 @@ pub fn remove(
     a.remove(&h).map_err(host_error)?;
     emit(out, json!({"removed": input.source}))
 }
-pub fn send(a: &impl AssetAccess, input: Source, out: &mut impl Write) -> Result<(), AssetFailure> {
+pub fn send(
+    a: &impl AssetAccess,
+    input: SendInput,
+    out: &mut impl Write,
+) -> Result<(), AssetFailure> {
     validate_reference(&input.source)?;
     let h = a.open(&input.source).map_err(host_error)?;
     let already_sent = a.info(&h).sent;
-    a.send(&h).map_err(host_error)?;
+    match input.name {
+        Some(name) => a.send_as(&h, &name),
+        None => a.send(&h),
+    }
+    .map_err(host_error)?;
     let receipt = if already_sent {
         json!({"already_sent": input.source})
     } else {
