@@ -47,7 +47,7 @@ fn real_component_conforms_and_refuses_ungranted_asset_effects()
         matches!(
             failure.error.as_ref(),
             BrokerHostError::HostCallRejected {
-                reason: HostCallRejection::AssetCallRejected,
+                reason: HostCallRejection::AssetCallRejected(_),
                 ..
             }
         ),
@@ -79,13 +79,42 @@ fn real_component_cats_svg_source_when_granted_and_refuses_without_asset_access(
         matches!(
             failure.error.as_ref(),
             BrokerHostError::HostCallRejected {
-                reason: HostCallRejection::AssetCallRejected,
+                reason: HostCallRejection::AssetCallRejected(_),
                 ..
             }
         ),
         "unexpected refusal: {failure:?}"
     );
     Ok(())
+}
+
+#[test]
+fn real_component_passes_name_to_host_for_validation() {
+    let result = Harness::<AssetProvider>::get(component())
+        .asset(7, "text/plain", "hello")
+        .assets(AssetConstraints {
+            send: true,
+            ..Default::default()
+        })
+        .call(
+            "asset.send",
+            json!({"source":"chat-asset:7","name":"dir/days.txt"}),
+        );
+    let HarnessError::Invocation(failure) = result.expect_err("slash in file name") else {
+        panic!("expected invocation failure from broker host");
+    };
+    let BrokerHostError::HostCallRejected {
+        reason: HostCallRejection::AssetCallRejected(error),
+        ..
+    } = failure.error.as_ref()
+    else {
+        panic!("unexpected refusal: {failure:?}");
+    };
+    assert_eq!(error.code.as_str(), "denied");
+    assert_eq!(
+        error.message,
+        "Remove slashes and backslashes from the file name."
+    );
 }
 
 fn answer_text(len: usize) -> Vec<u8> {
@@ -145,6 +174,7 @@ async fn real_component_proposes_references_as_written() -> Result<(), Box<dyn s
             capability,
             input,
             secret_use,
+            memory: None,
         } = outcome
         else {
             panic!("expected reference proposal for {command}: {outcome:?}");

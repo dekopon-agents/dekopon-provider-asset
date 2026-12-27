@@ -33,11 +33,18 @@ pub enum Command {
         #[arg(value_name = "chat-asset:N")]
         reference: String,
     },
-    /// Queue an asset for this turn's reply, or report it as already sent.
+    /// Queue an asset for this reply, optionally with --name.
+    #[command(after_help = "Example:
+  asset send chat-asset:7 --name days.txt
+
+Sending the same file again reports already_sent and keeps the first name.")]
     Send {
         /// Reference as its own unquoted word, for example chat-asset:7.
         #[arg(value_name = "chat-asset:N")]
         reference: String,
+        /// Request a file name for delivery. Quote names containing spaces.
+        #[arg(long, value_name = "FILE")]
+        name: Option<String>,
     },
     /// Stream an asset's UTF-8 text, or SVG source as text, to stdout.
     #[command(after_help = "Examples:
@@ -66,7 +73,10 @@ pub fn propose(args: Args, stdin_piped: bool) -> Result<Proposal<AssetProvider>,
     match args.command {
         Command::Ls => Ok(Proposal::to::<List>(operations::Empty {})),
         Command::Rm { reference } => Ok(Proposal::to::<Remove>(source(reference)?)),
-        Command::Send { reference } => Ok(Proposal::to::<Send>(source(reference)?)),
+        Command::Send { reference, name } => {
+            let operations::Source { source } = source(reference)?;
+            Ok(Proposal::to::<Send>(operations::SendInput { source, name }))
+        }
         Command::Cat { reference } => Ok(Proposal::to::<Cat>(source(reference)?)),
         Command::Stat { reference } => Ok(Proposal::to::<Stat>(source(reference)?)),
         Command::Attach { content_type } => {
