@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+- Report decoded file sizes for base64 assets in `asset stat` (#23)
+
+## [0.6.0] - 2026-12-27
+
+- Release from main, without a pull request (#21)
+- Support --name on asset send to request a delivery filename (#22)
+
 ## [0.5.0] - 2026-12-23
 
 ### Changed
