@@ -58,7 +58,9 @@ up to 255 ASCII bytes with no control bytes. The label is not content sniffing o
   reader goes away, `cat` stops reading and the SDK exits 141. Base64 storage is decoded by the
   host.
 - `stat`: `{...metadata...,"source":"chat-asset:7"}` for one referenced asset. Metadata includes
-  `id`, `content_type`, `encoding`, stored `bytes`, `seekable`, `origin` and `sent`. No reads or bytes.
+  `id`, `content_type`, `encoding`, `bytes`, `seekable`, `origin` and `sent`. `bytes` is the decoded
+  size or `null` if unknown. Since `stat` reads no file content, base64 padding can make the
+  reported size one or two bytes too large.
 - `rm`: `{"removed":"chat-asset:7"}` after host success. Sent assets cannot be removed.
 - `asset send chat-asset:7 --name days.txt` requests the file name `days.txt` for this reply.
   Quote names with spaces, as in `--name "días hábiles.txt"`. Use `asset send chat-asset:7` for the default name.

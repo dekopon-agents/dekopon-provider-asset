@@ -525,6 +525,25 @@ fn stat_prints_metadata_and_source_without_reading() {
 }
 
 #[test]
+fn stat_reports_decoded_base64_size_without_reading() {
+    for (stored, expected) in [
+        (Some(16), json!(12)),
+        (Some(0), json!(0)),
+        (None, json!(null)),
+    ] {
+        let mut fake = Fake::new("image/png", &[]);
+        fake.encoding = Encoding::Base64;
+        fake.stored = stored;
+        let mut out = Vec::new();
+        operations::stat(&fake, source(), &mut out).unwrap();
+        assert_eq!(*fake.calls.borrow(), ["open", "info"]);
+        let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(value["encoding"], "base64");
+        assert_eq!(value.get("bytes"), Some(&expected));
+    }
+}
+
+#[test]
 fn send_reports_queued_once_then_already_sent() {
     let fake = Fake::new("text/plain", b"hello");
     for (name, method, receipt) in [
