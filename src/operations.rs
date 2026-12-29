@@ -149,7 +149,19 @@ impl AssetAccess for Host {
     }
 }
 fn info_json(info: Info) -> Value {
-    json!({"id": info.id, "content_type": info.content_type, "encoding": match info.encoding { Encoding::Identity => "identity", Encoding::Base64 => "base64" }, "bytes": info.stored_bytes, "seekable": info.seekable, "origin": info.origin, "sent": info.sent})
+    let (encoding, bytes) = match info.encoding {
+        Encoding::Identity => ("identity", info.stored_bytes),
+        Encoding::Base64 => ("base64", info.stored_bytes.map(|stored| stored / 4 * 3)),
+    };
+    json!({
+        "id": info.id,
+        "content_type": info.content_type,
+        "encoding": encoding,
+        "bytes": bytes,
+        "seekable": info.seekable,
+        "origin": info.origin,
+        "sent": info.sent,
+    })
 }
 fn emit(out: &mut impl Write, value: Value) -> Result<(), AssetFailure> {
     let bytes = serde_json::to_vec(&value)
