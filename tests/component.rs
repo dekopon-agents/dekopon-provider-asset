@@ -88,6 +88,58 @@ fn real_component_cats_svg_source_when_granted_and_refuses_without_asset_access(
     Ok(())
 }
 
+fn asset_denial(denied: &HarnessError) -> &str {
+    let HarnessError::Invocation(failure) = denied else {
+        panic!("unexpected send error: {denied:?}");
+    };
+    let BrokerHostError::HostCallRejected {
+        reason: HostCallRejection::AssetCallRejected(error),
+        ..
+    } = failure.error.as_ref()
+    else {
+        panic!("unexpected refusal: {failure:?}");
+    };
+    assert_eq!(error.code.as_str(), "denied");
+    &error.message
+}
+
+#[test]
+fn real_component_reads_without_send_and_attaches_without_delivery()
+-> Result<(), Box<dyn std::error::Error>> {
+    let path = component();
+    let reader = || {
+        Harness::<AssetProvider>::get(&path)
+            .asset(7, "text/plain", "hello\n")
+            .assets(AssetConstraints::default())
+    };
+    let input = json!({"source":"chat-asset:7"});
+    let read = reader().call("asset.cat", input.clone())?;
+    assert_eq!(read.status, 0, "{}", read.stderr);
+    assert_eq!(read.stdout, b"hello\n");
+
+    let denied = reader()
+        .call("asset.send", input)
+        .expect_err("no send grant");
+    let message = asset_denial(&denied);
+    assert!(message.contains("asset.send is not granted"), "{message}");
+
+    let attached = Harness::<AssetProvider>::get(&path)
+        .assets(AssetConstraints {
+            attach: true,
+            ..Default::default()
+        })
+        .stdin(read.stdout)
+        .call(
+            "asset.attach",
+            json!({"content_type":"text/plain", "stdin_piped":true}),
+        )?;
+    assert_eq!(attached.status, 0, "{}", attached.stderr);
+    assert_eq!(attached.assets.attached.len(), 1);
+    assert_eq!(attached.assets.attached[0].bytes, 6);
+    assert!(attached.assets.sent.is_empty());
+    Ok(())
+}
+
 #[test]
 fn real_component_passes_name_to_host_for_validation() {
     let result = Harness::<AssetProvider>::get(component())
@@ -100,19 +152,8 @@ fn real_component_passes_name_to_host_for_validation() {
             "asset.send",
             json!({"source":"chat-asset:7","name":"dir/days.txt"}),
         );
-    let HarnessError::Invocation(failure) = result.expect_err("slash in file name") else {
-        panic!("expected invocation failure from broker host");
-    };
-    let BrokerHostError::HostCallRejected {
-        reason: HostCallRejection::AssetCallRejected(error),
-        ..
-    } = failure.error.as_ref()
-    else {
-        panic!("unexpected refusal: {failure:?}");
-    };
-    assert_eq!(error.code.as_str(), "denied");
     assert_eq!(
-        error.message,
+        asset_denial(&result.expect_err("slash in file name")),
         "Remove slashes and backslashes from the file name."
     );
 }
